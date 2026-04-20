@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+package-lock.json
+
+# Hardhat
+artifacts/
+cache/
+typechain/
+coverage/
+coverage.json
+.openzeppelin/
+
+# Configuration
+.env
+
+# Temporary / Scratch files
+scratch/
+temp_init/
+*.log
+
+# Project specific
+upload-*.pdf
+
+# Docs (gerados — manter apenas README.md)
+TECHNICAL_DOCS.md
+GUIA_DE_APRESENTACAO.md
+POSTMAN_EXAMPLES.md
+RELATORIO_TECNICO_LEOBANKS.md
+implementation.md
+walkthrough.md
+
+# IDEs and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
