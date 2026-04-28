@@ -9,7 +9,7 @@ import "@chainlink/contracts/src/v0.8/shared/interfaces/AggregatorV3Interface.so
 /**
  * @title LeoBanksStaking
  * @dev Contrato de Staking do ecossistema LeoBanks.
- *      Permite que clientes travem $LEO por 30 dias e recebam recompensas.
+ *      Permite que clientes travem $LEO por 2 minutos (modo teste) e recebam recompensas.
  *      A taxa APR é ajustada dinamicamente com base no preço ETH/USD via Chainlink Oracle.
  *      Proteção contra reentrância via ReentrancyGuard da OpenZeppelin.
  */
@@ -21,8 +21,8 @@ contract LeoBanksStaking is Ownable, ReentrancyGuard {
     // Oracle Chainlink ETH/USD na rede Sepolia
     AggregatorV3Interface public immutable priceFeed;
 
-    // Período de lock: 30 dias em segundos
-    uint256 public constant LOCK_PERIOD = 30 days;
+    // Período de lock: 2 minutos em segundos (modo TESTE — alterar para 30 days em produção)
+    uint256 public constant LOCK_PERIOD = 2 minutes;
 
     // APR base em porcentagem (ex: 10 = 10% ao ano).
     // Será ajustado por getEffectiveAPR() com base no preço ETH.

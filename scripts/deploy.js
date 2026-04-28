@@ -1,10 +1,10 @@
 import hre from "hardhat";
-const { ethers } = hre;
 
 /**
  * Script de Deploy Sequencial — LeoBanks DeFi Protocol MVP
  * Ordem: LeoToken → LeoBanksVIP → LeoBanksStaking → LeoBanksDAO → LeoBanksEscrow
  *
+ * Hardhat 3.4.0: ethers vem do objeto retornado por hre.network.connect()
  * Chainlink ETH/USD Price Feed na Sepolia Testnet:
  * https://docs.chain.link/data-feeds/price-feeds/addresses?network=ethereum&page=1
  */
@@ -13,8 +13,9 @@ const { ethers } = hre;
 const CHAINLINK_SEPOLIA_ETH_USD = "0x694AA1769357215DE4FAC081bf1f309aDC325306";
 
 async function main() {
-  // Hardhat 3.4.0+ exige conexão assíncrona para obter o provedor ethers
   console.log("🔗 Conectando ao provedor de rede...");
+
+  // Hardhat 3.4.0+: ethers vem do network.connect()
   const { ethers } = await hre.network.connect();
 
   const [deployer] = await ethers.getSigners();
