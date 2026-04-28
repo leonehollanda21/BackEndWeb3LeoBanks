@@ -2,6 +2,10 @@ import amqp from 'amqplib';
 import { ethers } from 'ethers';
 import * as dotenv from 'dotenv';
 import express from 'express';
+import swaggerJsdoc from 'swagger-jsdoc';
+import swaggerUi from 'swagger-ui-express';
+import { authenticate } from './middleware/auth.js';
+import { requireRole } from './middleware/requireRole.js';
 
 import EscrowArtifact   from './artifacts/contracts/LeoBanksEscrow.sol/LeoBanksEscrow.json'   with { type: "json" };
 import VIPArtifact      from './artifacts/contracts/LeoBanksVIP.sol/LeoBanksVIP.json'         with { type: "json" };
@@ -30,6 +34,296 @@ app.use((req, res, next) => {
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
 });
+
+// ── Swagger / OpenAPI ────────────────────────────────────────────────────────
+
+const swaggerDefinition = {
+    openapi: '3.0.0',
+    info: {
+        title: '🔗 LeoBanks Web3 Service',
+        version: '1.0.0',
+        description: `API REST para interação com os contratos inteligentes do ecossistema **LeoBanks DeFi**
+        
+**Contratos disponíveis:**
+- 🔒 **Escrow** — Bloqueio e liberação de fundos
+- 🏅 **VIP Pass (NFT ERC-721)** — Mint de passes de acesso exclusivo
+- 💎 **Staking** — Travamento de $LEO por 30 dias com APR dinâmico
+- 🗳️ **DAO** — Governança descentralizada (propostas e votos)
+- 🪙 **$LEO Token** — Token nativo do ecossistema
+
+**Autenticação:** Todas as rotas (exceto \`/health\`) requerem JWT Bearer Token.`,
+        contact: {
+            name: 'LeoBanks Dev',
+        },
+    },
+    servers: [
+        { url: 'http://localhost:8083', description: 'Local (direto)' },
+        { url: 'http://localhost:80/web3', description: 'Via API Gateway (Nginx)' },
+    ],
+    components: {
+        securitySchemes: {
+            bearerAuth: {
+                type: 'http',
+                scheme: 'bearer',
+                bearerFormat: 'JWT',
+                description: 'Token JWT obtido em POST /auth/login no Auth Service (porta 8085)',
+            },
+        },
+        schemas: {
+            HealthResponse: {
+                type: 'object',
+                properties: {
+                    status: { type: 'string', example: 'UP' },
+                    service: { type: 'string', example: 'BackEndWeb3LeoBanks' },
+                    wallet_address: { type: 'string', example: '0xAbCd...' },
+                    contracts: {
+                        type: 'object',
+                        properties: {
+                            escrow:   { type: 'string' },
+                            vip:      { type: 'string' },
+                            staking:  { type: 'string' },
+                            dao:      { type: 'string' },
+                            leoToken: { type: 'string' },
+                        },
+                    },
+                },
+            },
+            MintVIPRequest: {
+                type: 'object',
+                required: ['wallet'],
+                properties: {
+                    wallet: {
+                        type: 'string',
+                        example: '0xAbCd1234...',
+                        description: 'Endereço Ethereum do destinatário do VIP Pass (0x...)',
+                    },
+                },
+            },
+            MintVIPResponse: {
+                type: 'object',
+                properties: {
+                    success:   { type: 'boolean' },
+                    tx_hash:   { type: 'string', example: '0xabc123...' },
+                    token_id:  { type: 'string', example: '1' },
+                    recipient: { type: 'string', example: '0xAbCd1234...' },
+                },
+            },
+            StakeRequest: {
+                type: 'object',
+                required: ['amount'],
+                properties: {
+                    amount: {
+                        type: 'string',
+                        example: '100',
+                        description: 'Quantidade de $LEO a travar (como string para precisão)',
+                    },
+                },
+            },
+            StakeResponse: {
+                type: 'object',
+                properties: {
+                    success:        { type: 'boolean' },
+                    tx_hash:        { type: 'string' },
+                    amount_staked:  { type: 'string', example: '100' },
+                    position_index: { type: 'string', example: '0' },
+                    effective_apr:  { type: 'string', example: '12%' },
+                    eth_price_usd:  { type: 'string', example: '3200.00' },
+                    unlock_in:      { type: 'string', example: '30 days' },
+                },
+            },
+            VoteRequest: {
+                type: 'object',
+                required: ['proposal_id', 'support'],
+                properties: {
+                    proposal_id: { type: 'integer', example: 1 },
+                    support:     { type: 'boolean', example: true, description: 'true = A favor | false = Contra' },
+                },
+            },
+            VoteResponse: {
+                type: 'object',
+                properties: {
+                    success:               { type: 'boolean' },
+                    tx_hash:               { type: 'string' },
+                    proposal_id:           { type: 'integer' },
+                    support:               { type: 'boolean' },
+                    current_votes_for:     { type: 'string', example: '150.0' },
+                    current_votes_against: { type: 'string', example: '20.0' },
+                },
+            },
+            CreateProposalRequest: {
+                type: 'object',
+                required: ['description'],
+                properties: {
+                    description: {
+                        type: 'string',
+                        example: 'Reduzir taxa de saque de 0.5% para 0.25%',
+                        description: 'Descrição da proposta de governança',
+                    },
+                },
+            },
+            CreateProposalResponse: {
+                type: 'object',
+                properties: {
+                    success:     { type: 'boolean' },
+                    tx_hash:     { type: 'string' },
+                    proposal_id: { type: 'string', example: '1' },
+                    description: { type: 'string' },
+                },
+            },
+            ErrorResponse: {
+                type: 'object',
+                properties: {
+                    error: { type: 'string', example: 'Invalid or missing wallet address' },
+                },
+            },
+        },
+    },
+    security: [{ bearerAuth: [] }],
+    paths: {
+        '/health': {
+            get: {
+                tags: ['Status'],
+                summary: 'Health check do serviço Web3',
+                description: 'Retorna o status do serviço, o endereço da wallet operacional e os endereços dos contratos deployados. **Não requer autenticação.**',
+                security: [],
+                responses: {
+                    200: {
+                        description: 'Serviço operacional',
+                        content: { 'application/json': { schema: { $ref: '#/components/schemas/HealthResponse' } } },
+                    },
+                },
+            },
+        },
+        '/web3/mint-vip-pass': {
+            post: {
+                tags: ['VIP Pass (NFT)'],
+                summary: 'Mintar VIP Pass NFT (ERC-721)',
+                description: `Emite um NFT VIP Pass para o endereço de wallet informado.
+                
+**Permissão:** Apenas \`ROLE_ADMIN\`
+
+O contrato LeoBanksVIP emite o token e emite o evento \`VIPPassMinted\`.`,
+                requestBody: {
+                    required: true,
+                    content: { 'application/json': { schema: { $ref: '#/components/schemas/MintVIPRequest' } } },
+                },
+                responses: {
+                    200: {
+                        description: 'NFT mintado com sucesso',
+                        content: { 'application/json': { schema: { $ref: '#/components/schemas/MintVIPResponse' } } },
+                    },
+                    400: { description: 'Wallet inválida', content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } } },
+                    401: { description: 'Token ausente ou inválido' },
+                    403: { description: 'Role insuficiente (requer ROLE_ADMIN)' },
+                    500: { description: 'Erro na transação blockchain' },
+                },
+            },
+        },
+        '/web3/stake': {
+            post: {
+                tags: ['Staking ($LEO)'],
+                summary: 'Travar $LEO no contrato de Staking',
+                description: `Realiza o staking de uma quantidade de \`$LEO\` por 30 dias.
+
+**Fluxo:**
+1. Aprova o contrato de Staking para gastar os tokens ($LEO \`approve\`)
+2. Chama \`stake(amount)\` no contrato LeoBanksStaking
+3. Retorna a posição de staking, APR efetivo e preço do ETH via Chainlink
+
+**Permissão:** \`ROLE_VIP\` ou \`ROLE_ADMIN\``,
+                requestBody: {
+                    required: true,
+                    content: { 'application/json': { schema: { $ref: '#/components/schemas/StakeRequest' } } },
+                },
+                responses: {
+                    200: {
+                        description: 'Staking realizado com sucesso',
+                        content: { 'application/json': { schema: { $ref: '#/components/schemas/StakeResponse' } } },
+                    },
+                    400: { description: 'Amount inválido' },
+                    401: { description: 'Token ausente ou inválido' },
+                    403: { description: 'Role insuficiente' },
+                    500: { description: 'Erro na transação blockchain' },
+                },
+            },
+        },
+        '/web3/vote': {
+            post: {
+                tags: ['DAO (Governança)'],
+                summary: 'Votar em uma proposta da DAO',
+                description: `Registra um voto em uma proposta de governança existente.
+
+**Permissão:** \`ROLE_VIP\` ou \`ROLE_ADMIN\``,
+                requestBody: {
+                    required: true,
+                    content: { 'application/json': { schema: { $ref: '#/components/schemas/VoteRequest' } } },
+                },
+                responses: {
+                    200: {
+                        description: 'Voto registrado com sucesso',
+                        content: { 'application/json': { schema: { $ref: '#/components/schemas/VoteResponse' } } },
+                    },
+                    400: { description: 'proposal_id ou support ausente' },
+                    401: { description: 'Token ausente ou inválido' },
+                    403: { description: 'Role insuficiente' },
+                    500: { description: 'Erro na transação blockchain' },
+                },
+            },
+        },
+        '/web3/create-proposal': {
+            post: {
+                tags: ['DAO (Governança)'],
+                summary: 'Criar nova proposta de governança',
+                description: `Cria uma nova proposta na DAO LeoBanks para votação comunitária.
+
+**Permissão:** \`ROLE_VIP\` ou \`ROLE_ADMIN\``,
+                requestBody: {
+                    required: true,
+                    content: { 'application/json': { schema: { $ref: '#/components/schemas/CreateProposalRequest' } } },
+                },
+                responses: {
+                    200: {
+                        description: 'Proposta criada com sucesso',
+                        content: { 'application/json': { schema: { $ref: '#/components/schemas/CreateProposalResponse' } } },
+                    },
+                    400: { description: 'Descrição ausente' },
+                    401: { description: 'Token ausente ou inválido' },
+                    403: { description: 'Role insuficiente' },
+                    500: { description: 'Erro na transação blockchain' },
+                },
+            },
+        },
+    },
+};
+
+const swaggerSpec = swaggerJsdoc({
+    definition: swaggerDefinition,
+    apis: [], // usamos definição manual acima
+});
+
+// Serve o Swagger UI em /api-docs
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
+    customSiteTitle: 'LeoBanks Web3 API',
+    customCss: `
+        .swagger-ui .topbar { background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%); }
+        .swagger-ui .topbar-wrapper img { display: none; }
+        .swagger-ui .topbar-wrapper::before { content: "🔗 LeoBanks Web3"; color: #ffd700; font-size: 1.4rem; font-weight: bold; font-family: sans-serif; }
+        .swagger-ui .info .title { color: #ffd700; }
+    `,
+    swaggerOptions: {
+        persistAuthorization: true,
+        displayRequestDuration: true,
+        docExpansion: 'list',
+    },
+}));
+
+// Serve o JSON bruto em /api-docs.json (útil para tools externas)
+app.get('/api-docs.json', (req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.send(swaggerSpec);
+});
+
+// ── Blockchain setup ────────────────────────────────────────────────────────
 
 const PORT = process.env.PORT || 8083;
 
@@ -103,6 +397,8 @@ async function startRabbitMQ() {
     }
 }
 
+// ── Rotas ────────────────────────────────────────────────────────────────────
+
 app.get('/health', (req, res) => {
     res.json({
         status: 'UP',
@@ -118,7 +414,7 @@ app.get('/health', (req, res) => {
     });
 });
 
-app.post('/web3/mint-vip-pass', async (req, res) => {
+app.post('/web3/mint-vip-pass', authenticate, requireRole('ROLE_ADMIN'), async (req, res) => {
     const { wallet: clientWallet } = req.body;
 
     if (!clientWallet || !ethers.isAddress(clientWallet)) {
@@ -144,7 +440,7 @@ app.post('/web3/mint-vip-pass', async (req, res) => {
     }
 });
 
-app.post('/web3/stake', async (req, res) => {
+app.post('/web3/stake', authenticate, requireRole('ROLE_VIP', 'ROLE_ADMIN'), async (req, res) => {
     const { amount } = req.body;
 
     if (!amount || isNaN(amount) || Number(amount) <= 0) {
@@ -186,7 +482,7 @@ app.post('/web3/stake', async (req, res) => {
     }
 });
 
-app.post('/web3/vote', async (req, res) => {
+app.post('/web3/vote', authenticate, requireRole('ROLE_VIP', 'ROLE_ADMIN'), async (req, res) => {
     const { proposal_id, support } = req.body;
 
     if (proposal_id === undefined || support === undefined) {
@@ -219,7 +515,7 @@ app.post('/web3/vote', async (req, res) => {
     }
 });
 
-app.post('/web3/create-proposal', async (req, res) => {
+app.post('/web3/create-proposal', authenticate, requireRole('ROLE_VIP', 'ROLE_ADMIN'), async (req, res) => {
     const { description } = req.body;
 
     if (!description || description.length === 0) {
@@ -247,5 +543,6 @@ app.post('/web3/create-proposal', async (req, res) => {
 
 app.listen(PORT, () => {
     console.log(`[Web3 Service] Running on port ${PORT}`);
+    console.log(`[Web3 Service] Swagger UI: http://localhost:${PORT}/api-docs`);
     startRabbitMQ();
 });

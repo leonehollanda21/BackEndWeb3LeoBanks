@@ -1,0 +1,27 @@
+# Dependências (serão reinstaladas pelo npm install no build)
+node_modules
+
+# Hardhat cache (arquivos temporários de compilação)
+cache
+
+# Git
+.git
+.gitignore
+
+# Variáveis de ambiente locais
+.env
+.env.*
+!.env.example
+
+# Arquivos de documentação e desenvolvimento
+*.md
+*.pdf
+scratch/
+temp_init/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Cobertura de testes
+coverage/
